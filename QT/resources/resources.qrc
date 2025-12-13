@@ -1,0 +1,10 @@
+<!DOCTYPE RCC>
+<RCC version="1.0">
+    <qresource prefix="/">
+        <file>icons/play.png</file>
+        <file>icons/stop.png</file>
+        <file>icons/fullscreen.png</file>
+        <file>icons/mjpegPlayer.png</file>
+    </qresource>
+</RCC>
+
