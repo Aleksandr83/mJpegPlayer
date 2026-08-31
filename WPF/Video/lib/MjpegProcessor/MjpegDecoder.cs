@@ -1,6 +1,8 @@
 ﻿using System;
 using System.Text;
 using System.Net;
+using System.Net.NetworkInformation;
+using System.Net.Sockets;
 using System.IO;
 
 #if !XNA && !WINRT
@@ -93,9 +95,57 @@ namespace MjpegProcessor
 #if SILVERLIGHT
 			HttpWebRequest.RegisterPrefix("http://", WebRequestCreator.ClientHttp);
 #endif
+			// A VPN may replace the system DNS servers and route local traffic into a
+			// tunnel. Resolve the camera hostname through the local network and bind
+			// the connection to the local interface so the stream is not broken.
+			string originalHost = null;
+			IPAddress remoteAddress = null;
+			if(uri != null && uri.IsAbsoluteUri && !string.IsNullOrEmpty(uri.Host))
+			{
+				originalHost = uri.Host;
+				if(!IPAddress.TryParse(originalHost, out remoteAddress))
+					remoteAddress = CLocalDns.Resolve(originalHost);
+
+				if(remoteAddress != null && remoteAddress.AddressFamily == AddressFamily.InterNetwork
+					&& !string.Equals(originalHost, remoteAddress.ToString(), StringComparison.OrdinalIgnoreCase))
+				{
+					uri = new UriBuilder(uri) { Host = remoteAddress.ToString() }.Uri;
+				}
+			}
+
 			HttpWebRequest request = (HttpWebRequest)WebRequest.Create(uri);
+			// local cameras must be reached directly. A VPN often installs a system HTTP
+			// proxy and ping still works while every HTTP request goes into it and times out.
+			request.Proxy = null;
 			if(!string.IsNullOrEmpty(username) || !string.IsNullOrEmpty(password))
 				request.Credentials = new NetworkCredential(username, password);
+
+			// keep the original host name in the Host header after the URI was rewritten to an IP
+			if(!string.IsNullOrEmpty(originalHost))
+			{
+				IPAddress ignored;
+				if(!IPAddress.TryParse(originalHost, out ignored))
+				{
+					try { request.Host = originalHost; }
+					catch { }
+				}
+			}
+
+			// bind to the local interface that is on the same subnet as the camera so the
+			// connection bypasses the VPN tunnel
+			if(remoteAddress != null && request.ServicePoint != null)
+			{
+				IPAddress bindAddress = CLocalDns.GetLocalInterfaceForRemote(remoteAddress);
+				if(bindAddress != null)
+				{
+					IPAddress local = bindAddress;
+					request.ServicePoint.BindIPEndPointDelegate =
+						delegate(ServicePoint servicePoint, IPEndPoint remoteEndPoint, int retryCount)
+						{
+							return new IPEndPoint(local, 0);
+						};
+				}
+			}
 
 #if SILVERLIGHT
 			// start the stream immediately
