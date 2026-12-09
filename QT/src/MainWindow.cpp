@@ -15,9 +15,12 @@ MainWindow::MainWindow(QWidget *parent)
     setWindowIcon(QIcon(":/icons/mjpegPlayer.png"));
     setStyleSheet("QMainWindow { background-color: #2d2d2d; }");
 
+    // The app starts in fullscreen (frameless on Linux); F12 switches to a
+    // normal window and back.
 #ifdef Q_OS_LINUX
-    setWindowFlags(Qt::FramelessWindowHint);
+    setWindowFlag(Qt::FramelessWindowHint, true);
     showFullScreen();
+    m_isWindowFullscreen = true;
 #endif
 
     auto *centralWidget = new QWidget(this);
@@ -45,6 +48,11 @@ void MainWindow::onFullscreenChanged(bool isFullscreen)
 
 void MainWindow::keyPressEvent(QKeyEvent *event)
 {
+    if (event->key() == Qt::Key_F12) {
+        toggleWindowFullscreen();
+        return;
+    }
+
     if (event->key() == Qt::Key_Escape) {
         if (m_isCameraFullscreen) {
             m_videoGrid->exitFullscreen();
@@ -54,6 +62,54 @@ void MainWindow::keyPressEvent(QKeyEvent *event)
         return;
     }
     QMainWindow::keyPressEvent(event);
+}
+
+void MainWindow::toggleWindowFullscreen()
+{
+    if (m_isWindowFullscreen) {
+        exitWindowFullscreen();
+    } else {
+        enterWindowFullscreen();
+    }
+}
+
+void MainWindow::enterWindowFullscreen()
+{
+    if (m_isWindowFullscreen)
+        return;
+
+    // Remember the normal-window geometry so F12 can restore it later.
+    m_windowedGeometry = saveGeometry();
+
+    m_isWindowFullscreen = true;
+
+    applyWindowModeFlags(true);
+    showFullScreen();
+}
+
+void MainWindow::exitWindowFullscreen()
+{
+    if (!m_isWindowFullscreen)
+        return;
+
+    m_isWindowFullscreen = false;
+
+    applyWindowModeFlags(false);
+    showNormal();
+
+    if (!m_windowedGeometry.isEmpty())
+        restoreGeometry(m_windowedGeometry);
+}
+
+void MainWindow::applyWindowModeFlags(bool fullscreen)
+{
+#ifdef Q_OS_LINUX
+    // The window is frameless only while it is fullscreen; otherwise the
+    // window manager decorations are needed to move/resize it.
+    setWindowFlag(Qt::FramelessWindowHint, fullscreen);
+#else
+    Q_UNUSED(fullscreen);
+#endif
 }
 
 void MainWindow::setupStatusBar()
